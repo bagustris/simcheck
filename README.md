@@ -32,12 +32,6 @@ Everything runs **entirely offline** — no external APIs, no cloud services, no
 ### Installation
 
 ```bash
-pip install .
-```
-
-Or install dependencies directly:
-
-```bash
 pip install -r requirements.txt
 ```
 
@@ -47,7 +41,7 @@ pip install -r requirements.txt
 ## Usage
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports \
   --model_path ./models/embedding.gguf \
   --output_dir ./output \
@@ -77,7 +71,7 @@ simcheck \
 Basic run with top-5 flagging:
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports \
   --model_path ./models/embedding.gguf \
   --output_dir ./output \
@@ -87,7 +81,7 @@ simcheck \
 Compare current and previous year reports:
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports_2026 \
   --additional_dir ./reports_2025 \
   --model_path ./models/embedding.gguf \
