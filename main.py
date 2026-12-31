@@ -81,7 +81,11 @@ def main() -> None:
             readonly_cache_path = candidate
 
     vectors = embedding.load_or_compute(
-        model, all_pdfs, cache_path, readonly_cache_path=readonly_cache_path
+        model,
+        all_pdfs,
+        cache_path,
+        readonly_cache_path=readonly_cache_path,
+        model_name=embedding.model_id(args.model_path),
     )
 
     # Free model memory

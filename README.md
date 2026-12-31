@@ -17,7 +17,7 @@ Everything runs **entirely offline** — no external APIs, no cloud services, no
 
 - **Local-only** — all computation runs on your machine using a GGUF embedding model
 - **PDF text extraction** — extracts and normalises text from multi-page PDFs via [PyMuPDF](https://pymupdf.readthedocs.io/)
-- **Embedding cache** — embeddings are cached to `.npz` files; re-runs skip already-processed documents
+- **Embedding cache** — embeddings are cached to `.npz` files; re-runs skip documents whose content and model have not changed
 - **Heatmap output** — generates a visual similarity heatmap as a PDF alongside the raw CSV matrix
 - **Top-k flagging** — optionally prints the most similar document pairs to stdout
 - **Cross-set comparison** — compare current reports against a previous year's set with `--additional_dir`
@@ -68,7 +68,7 @@ simcheck \
 
 | File | Description |
 |---|---|
-| `similarity_matrix.csv` | Pairwise cosine similarity with filenames as row/column headers |
+| `similarity_matrix.csv` | Pairwise cosine similarity with filenames as row/column headers (`folder/filename` when two folders hold the same filename) |
 | `similarity_matrix.pdf` | Colour-coded heatmap of the similarity matrix |
 | `embeddings_cache.npz` | Cached document embeddings for faster re-runs |
 
@@ -128,9 +128,5 @@ sample_pdfs/     # Sample PDF files for testing
 Both test files patch `llama_cpp` so no real GGUF model is needed:
 
 ```bash
-# Unit tests
-python tests/test_units.py
-
-# End-to-end pipeline test
-python tests/test_pipeline.py
+python -m pytest
 ```

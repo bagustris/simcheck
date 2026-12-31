@@ -15,7 +15,7 @@ import main as main_module
 
 from conftest import DIM
 
-SAMPLE_DIR = os.path.join(os.path.dirname(__file__), "sample_pdfs")
+SAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sample_pdfs")
 
 
 # ── pdf_utils.chunk_text ──────────────────────────────────────────────────────
@@ -104,11 +104,12 @@ def test_load_or_compute_readonly_cache(model):
         text = pdf_utils.extract_text(first_pdf)
         chunks = pdf_utils.chunk_text(text)
         vec = embedding.document_vector(model, chunks or [""])
-        np.savez(readonly_cache, **{first_fname: vec})
+        marked = -vec  # differs from a computed vector, so using the cache is visible
+        np.savez(readonly_cache, **{embedding.cache_key(first_pdf): marked})
 
         vectors = embedding.load_or_compute(model, pdf_paths, rw_cache, readonly_cache_path=readonly_cache)
         assert len(vectors) == len(pdf_paths)
-        assert np.allclose(vectors[first_fname], vec)
+        assert np.allclose(vectors[first_fname], marked)
 
 def test_readonly_cache_not_written(model):
     pdf_paths = sorted([
@@ -125,17 +126,62 @@ def test_readonly_cache_not_written(model):
         readonly_cache = os.path.join(readonly_dir, "embeddings_cache.npz")
         rw_cache = os.path.join(rw_dir, "embeddings_cache.npz")
 
-        first_fname = os.path.basename(pdf_paths[0])
         text = pdf_utils.extract_text(pdf_paths[0])
         chunks = pdf_utils.chunk_text(text)
         vec = embedding.document_vector(model, chunks or [""])
-        np.savez(readonly_cache, **{first_fname: vec})
+        np.savez(readonly_cache, **{embedding.cache_key(pdf_paths[0]): vec})
 
         embedding.load_or_compute(model, pdf_paths, rw_cache, readonly_cache_path=readonly_cache)
         mtime_before = os.path.getmtime(readonly_cache)
         import time; time.sleep(0.05)
         embedding.load_or_compute(model, pdf_paths, rw_cache, readonly_cache_path=readonly_cache)
         assert os.path.getmtime(readonly_cache) == mtime_before
+
+
+# ── embedding.load_or_compute: same names, changed files, no text ────────────
+
+def _write_pdf(path, text=""):
+    path.parent.mkdir(exist_ok=True)
+    doc = pdf_utils.fitz.open()
+    page = doc.new_page()
+    if text:
+        page.insert_text((72, 72), text)
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+def test_same_filename_in_two_folders(model, tmp_path):
+    this_year = _write_pdf(tmp_path / "2026" / "report.pdf", "a report about birds")
+    last_year = _write_pdf(tmp_path / "2025" / "report.pdf", "a report about engines")
+    vectors = embedding.load_or_compute(model, [this_year, last_year], str(tmp_path / "c.npz"))
+    assert set(vectors) == {"2026/report.pdf", "2025/report.pdf"}
+    assert not np.allclose(vectors["2026/report.pdf"], vectors["2025/report.pdf"])
+
+def test_changed_pdf_or_model_is_embedded_again(model, tmp_path):
+    cache = str(tmp_path / "c.npz")
+    pdf = tmp_path / "in" / "report.pdf"
+    _write_pdf(pdf, "first version")
+    first = embedding.load_or_compute(model, [str(pdf)], cache, model_name="m1")["report.pdf"]
+    _write_pdf(pdf, "a second and very different version")
+    second = embedding.load_or_compute(model, [str(pdf)], cache, model_name="m1")["report.pdf"]
+    assert not np.allclose(first, second)
+    assert embedding.cache_key(str(pdf), "m1") != embedding.cache_key(str(pdf), "m2")
+
+def test_pdfs_without_text_are_not_similar(model, tmp_path):
+    pdfs = [
+        _write_pdf(tmp_path / "in" / "scan1.pdf"),
+        _write_pdf(tmp_path / "in" / "scan2.pdf"),
+        _write_pdf(tmp_path / "in" / "text.pdf", "some text"),
+    ]
+    labels, matrix = similarity.cosine_matrix(
+        embedding.load_or_compute(model, pdfs, str(tmp_path / "c.npz"))
+    )
+    assert matrix[labels.index("scan1.pdf"), labels.index("scan2.pdf")] == 0.0
+
+def test_all_pdfs_without_text(model, tmp_path):
+    pdf = _write_pdf(tmp_path / "in" / "scan.pdf")
+    vectors = embedding.load_or_compute(model, [pdf], str(tmp_path / "c.npz"))
+    assert not vectors["scan.pdf"].any()
 
 
 # ── similarity.top_k_pairs edge cases ────────────────────────────────────────

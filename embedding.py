@@ -1,4 +1,6 @@
+import hashlib
 import os
+
 import numpy as np
 from tqdm import tqdm
 from llama_cpp import Llama
@@ -40,59 +42,97 @@ def document_vector(model: Llama, chunks: list[str]) -> np.ndarray:
     return mean_vec.astype(np.float32)
 
 
+def document_labels(pdf_paths: list[str]) -> list[str]:
+    """Return one unique label per PDF.
+
+    The label is the filename. Where two folders hold the same filename (this year's
+    and last year's report.pdf), those files are labelled folder/filename, or with the
+    whole path if that is still ambiguous.
+    """
+    names = [os.path.basename(p) for p in pdf_paths]
+    with_folder = [
+        f"{os.path.basename(os.path.dirname(os.path.abspath(p)))}/{name}"
+        for p, name in zip(pdf_paths, names)
+    ]
+    labels = []
+    for path, name, longer in zip(pdf_paths, names, with_folder):
+        if names.count(name) == 1:
+            labels.append(name)
+        elif with_folder.count(longer) == 1:
+            labels.append(longer)
+        else:
+            labels.append(os.path.abspath(path))
+    return labels
+
+
+def model_id(model_path: str) -> str:
+    """Identify a model file cheaply, so vectors of another model are not reused."""
+    return f"{os.path.basename(model_path)}-{os.path.getsize(model_path)}"
+
+
+def cache_key(pdf_path: str, model: str = "") -> str:
+    """Cache key of a PDF: its content and the model, not its name."""
+    with open(pdf_path, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    return f"{digest}-{model}" if model else digest
+
+
+def _read_cache(path: str | None) -> dict[str, np.ndarray]:
+    if not path or not os.path.exists(path):
+        return {}
+    with np.load(path, allow_pickle=False) as data:
+        return {key: data[key] for key in data.files}
+
+
 def load_or_compute(
     model: Llama,
     pdf_paths: list[str],
     cache_path: str,
     readonly_cache_path: str | None = None,
+    model_name: str = "",
 ) -> dict[str, np.ndarray]:
-    """Return {filename: vector} dict.
+    """Return {label: vector} dict, see document_labels().
 
     Resolution order per file:
       1. readonly_cache_path (e.g. additional_dir/embeddings_cache.npz) — never written to.
       2. cache_path (output/embeddings_cache.npz) — read and updated.
       3. Compute from scratch and save to cache_path.
+
+    Cached vectors are found by file content and model_name, so an edited PDF, another
+    PDF with the same name or another model is never given an old vector. A PDF without
+    text gets a zero vector: it is similar to nothing, instead of identical to every
+    other PDF without text.
     """
-    # Load read-only cache
-    readonly_cache: dict[str, np.ndarray] = {}
-    if readonly_cache_path and os.path.exists(readonly_cache_path):
-        data = np.load(readonly_cache_path, allow_pickle=False)
-        for key in data.files:
-            readonly_cache[key] = data[key]
+    readonly_cache = _read_cache(readonly_cache_path)
+    rw_cache = _read_cache(cache_path)
 
-    # Load read-write cache
-    rw_cache: dict[str, np.ndarray] = {}
-    if os.path.exists(cache_path):
-        data = np.load(cache_path, allow_pickle=False)
-        for key in data.files:
-            rw_cache[key] = data[key]
+    labels = document_labels(pdf_paths)
+    keys = [cache_key(p, model_name) for p in pdf_paths]
+    known = {**rw_cache, **readonly_cache}
 
-    result: dict[str, np.ndarray] = {}
-    to_compute: list[str] = []
-
-    for pdf_path in pdf_paths:
-        fname = os.path.basename(pdf_path)
-        if fname in readonly_cache:
-            result[fname] = readonly_cache[fname]
-        elif fname in rw_cache:
-            result[fname] = rw_cache[fname]
-        else:
-            to_compute.append(pdf_path)
+    result: dict[str, np.ndarray | None] = {
+        label: known.get(key) for label, key in zip(labels, keys)
+    }
+    to_compute = [
+        (path, label, key)
+        for path, label, key in zip(pdf_paths, labels, keys)
+        if key not in known
+    ]
 
     if to_compute:
-        for pdf_path in tqdm(to_compute, desc="Embedding", unit="doc"):
-            fname = os.path.basename(pdf_path)
-            text = extract_text(pdf_path)
-            chunks = chunk_text(text)
+        for pdf_path, label, key in tqdm(to_compute, desc="Embedding", unit="doc"):
+            chunks = chunk_text(extract_text(pdf_path))
             if not chunks:
-                # Empty document: zero vector placeholder (dim unknown until first real embed)
-                chunks = [""]
-            vec = document_vector(model, chunks)
-            result[fname] = vec
-            rw_cache[fname] = vec
+                print(f"Warning: no text in {label} (a scan?), it cannot be compared.")
+                continue
+            result[label] = rw_cache[key] = document_vector(model, chunks)
 
         # Save updated rw cache
         os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
         np.savez(cache_path, **rw_cache)
 
-    return result
+    dim = next((v.shape for v in result.values() if v is not None), (1,))
+    return {
+        label: np.zeros(dim, dtype=np.float32) if vec is None else vec
+        for label, vec in result.items()
+    }
