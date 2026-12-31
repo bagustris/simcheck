@@ -167,6 +167,26 @@ def test_changed_pdf_or_model_is_embedded_again(model, tmp_path):
     assert not np.allclose(first, second)
     assert embedding.cache_key(str(pdf), "m1") != embedding.cache_key(str(pdf), "m2")
 
+def test_model_id_depends_on_the_content(tmp_path):
+    # Same file name and size, one byte of the weights differs
+    weights = bytearray(3 * 1024 * 1024)
+    paths = []
+    for folder, position in [("a", None), ("b", 0), ("c", len(weights) // 2), ("d", -1)]:
+        data = bytearray(weights)
+        if position is not None:
+            data[position] = 1
+        path = tmp_path / folder / "model.gguf"
+        path.parent.mkdir()
+        path.write_bytes(data)
+        paths.append(str(path))
+    assert len({embedding.model_id(p) for p in paths}) == 4
+    assert embedding.model_id(paths[0]) == embedding.model_id(paths[0])
+
+def test_model_id_of_a_small_file(tmp_path):
+    path = tmp_path / "model.gguf"
+    path.write_bytes(b"")
+    assert embedding.model_id(str(path))
+
 def test_pdfs_without_text_are_not_similar(model, tmp_path):
     pdfs = [
         _write_pdf(tmp_path / "in" / "scan1.pdf"),

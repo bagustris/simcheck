@@ -66,8 +66,21 @@ def document_labels(pdf_paths: list[str]) -> list[str]:
 
 
 def model_id(model_path: str) -> str:
-    """Identify a model file cheaply, so vectors of another model are not reused."""
-    return f"{os.path.basename(model_path)}-{os.path.getsize(model_path)}"
+    """Fingerprint a model file, so vectors of another model are not reused.
+
+    Hashing all of a multi-GB file on every run is slow, so hash its size, the start
+    (GGUF metadata) and 64 KiB at 64 evenly spaced places up to the end. The gaps are
+    1/64 of the file, less than one layer in most models, so other weights are noticed.
+    """
+    size = os.path.getsize(model_path)
+    block, samples = 64 * 1024, 64
+    digest = hashlib.sha256(str(size).encode())
+    with open(model_path, "rb") as f:
+        digest.update(f.read(1024 * 1024))
+        for i in range(1, samples + 1):
+            f.seek(max(size - block, 0) * i // samples)
+            digest.update(f.read(block))
+    return digest.hexdigest()
 
 
 def cache_key(pdf_path: str, model: str = "") -> str:
