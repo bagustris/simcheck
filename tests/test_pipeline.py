@@ -13,7 +13,7 @@ import pdf_utils
 import embedding
 import similarity
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_pdfs")
+SAMPLE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sample_pdfs")
 OUTPUT = "/tmp/simcheck_test_output"
 FAKE_MODEL = "/tmp/fake.gguf"
 

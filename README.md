@@ -17,7 +17,7 @@ Everything runs **entirely offline** — no external APIs, no cloud services, no
 
 - **Local-only** — all computation runs on your machine using a GGUF embedding model
 - **PDF text extraction** — extracts and normalises text from multi-page PDFs via [PyMuPDF](https://pymupdf.readthedocs.io/)
-- **Embedding cache** — embeddings are cached to `.npz` files; re-runs skip already-processed documents
+- **Embedding cache** — embeddings are cached to `.npz` files; re-runs skip documents whose content and model have not changed
 - **Heatmap output** — generates a visual similarity heatmap as a PDF alongside the raw CSV matrix
 - **Top-k flagging** — optionally prints the most similar document pairs to stdout
 - **Cross-set comparison** — compare current reports against a previous year's set with `--additional_dir`
@@ -32,12 +32,6 @@ Everything runs **entirely offline** — no external APIs, no cloud services, no
 ### Installation
 
 ```bash
-pip install .
-```
-
-Or install dependencies directly:
-
-```bash
 pip install -r requirements.txt
 ```
 
@@ -47,7 +41,7 @@ pip install -r requirements.txt
 ## Usage
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports \
   --model_path ./models/embedding.gguf \
   --output_dir ./output \
@@ -68,7 +62,7 @@ simcheck \
 
 | File | Description |
 |---|---|
-| `similarity_matrix.csv` | Pairwise cosine similarity with filenames as row/column headers |
+| `similarity_matrix.csv` | Pairwise cosine similarity with filenames as row/column headers (`folder/filename` when two folders hold the same filename) |
 | `similarity_matrix.pdf` | Colour-coded heatmap of the similarity matrix |
 | `embeddings_cache.npz` | Cached document embeddings for faster re-runs |
 
@@ -77,7 +71,7 @@ simcheck \
 Basic run with top-5 flagging:
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports \
   --model_path ./models/embedding.gguf \
   --output_dir ./output \
@@ -87,7 +81,7 @@ simcheck \
 Compare current and previous year reports:
 
 ```bash
-simcheck \
+python main.py \
   --input_dir ./reports_2026 \
   --additional_dir ./reports_2025 \
   --model_path ./models/embedding.gguf \
@@ -105,7 +99,7 @@ pdf_utils.py  →  embedding.py  →  similarity.py
    (text)          (vectors)        (matrix + output)
 ```
 
-1. **Extract** — PDF text is extracted with PyMuPDF and split into ~400-word chunks
+1. **Extract** — PDF text is extracted with PyMuPDF and split into ~400-word chunks (a chunk with more than 512 tokens is split further, so no text is dropped)
 2. **Embed** — Each chunk is embedded via `llama-cpp-python`, then mean-pooled into a single L2-normalised document vector
 3. **Compare** — A pairwise cosine similarity matrix is computed (`mat @ mat.T` since vectors are pre-normalised)
 4. **Output** — The matrix is written as CSV and rendered as a heatmap PDF
@@ -128,9 +122,5 @@ sample_pdfs/     # Sample PDF files for testing
 Both test files patch `llama_cpp` so no real GGUF model is needed:
 
 ```bash
-# Unit tests
-python tests/test_units.py
-
-# End-to-end pipeline test
-python tests/test_pipeline.py
+python -m pytest
 ```
