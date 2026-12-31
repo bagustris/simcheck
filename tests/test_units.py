@@ -82,6 +82,23 @@ def test_document_vector_single_chunk(model):
     assert v.ndim == 1 and v.shape == (DIM,)
 
 
+@pytest.mark.parametrize("text", ["word " * 400, "x" * 2000])
+def test_split_to_fit_keeps_all_text(model, text):
+    parts = embedding.split_to_fit(model, text.strip())
+    assert all(len(model.tokenize(p.encode())) <= model.n_batch for p in parts)
+    assert "".join("".join(parts).split()) == "".join(text.split())
+
+def test_text_beyond_the_batch_changes_the_vector():
+    class Truncating(type(embedding.load_model("unused"))):
+        def embed(self, text):  # like Llama.embed()
+            return super().embed(text[: self.n_batch])
+    m = Truncating()
+    same_start = "x" * 1000
+    a = embedding.document_vector(m, [same_start + "a" * 1000])
+    b = embedding.document_vector(m, [same_start + "b" * 1000])
+    assert not np.allclose(a, b)
+
+
 # ── embedding.load_or_compute with readonly_cache_path ───────────────────────
 
 def test_load_or_compute_readonly_cache(model):

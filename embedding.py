@@ -32,9 +32,28 @@ def embed_chunks(model: Llama, chunks: list[str]) -> np.ndarray:
     return np.stack(embeddings, axis=0)
 
 
+def split_to_fit(model: Llama, text: str) -> list[str]:
+    """Halve text until every part fits in the model's batch of 512 tokens.
+
+    Llama.embed() silently ignores the tokens after that. 400 English words are often
+    more than 512 tokens, and a "word" of Japanese can be a whole paragraph.
+    """
+    if len(text) < 2 or len(model.tokenize(text.encode("utf-8"))) <= model.n_batch:
+        return [text]
+    words = text.split()
+    if len(words) > 1:
+        middle = len(words) // 2
+        halves = [" ".join(words[:middle]), " ".join(words[middle:])]
+    else:
+        middle = len(text) // 2
+        halves = [text[:middle], text[middle:]]
+    return [part for half in halves for part in split_to_fit(model, half)]
+
+
 def document_vector(model: Llama, chunks: list[str]) -> np.ndarray:
     """Return a single (dim,) float32 vector via mean pooling over chunk embeddings."""
-    chunk_vecs = embed_chunks(model, chunks)
+    parts = [part for chunk in chunks for part in split_to_fit(model, chunk)]
+    chunk_vecs = embed_chunks(model, parts)
     mean_vec = chunk_vecs.mean(axis=0)
     norm = np.linalg.norm(mean_vec)
     if norm > 0:

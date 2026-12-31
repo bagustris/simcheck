@@ -9,7 +9,10 @@ DIM = 64
 
 class FakeLlama:
     def __init__(self, *args, **kwargs):
-        pass
+        self.n_batch = 512
+
+    def tokenize(self, text: bytes):
+        return list(text.decode())  # one token per character
 
     def embed(self, text: str):
         seed = sum(ord(c) for c in text) % (2**31)

@@ -105,7 +105,7 @@ pdf_utils.py  →  embedding.py  →  similarity.py
    (text)          (vectors)        (matrix + output)
 ```
 
-1. **Extract** — PDF text is extracted with PyMuPDF and split into ~400-word chunks
+1. **Extract** — PDF text is extracted with PyMuPDF and split into ~400-word chunks (a chunk with more than 512 tokens is split further, so no text is dropped)
 2. **Embed** — Each chunk is embedded via `llama-cpp-python`, then mean-pooled into a single L2-normalised document vector
 3. **Compare** — A pairwise cosine similarity matrix is computed (`mat @ mat.T` since vectors are pre-normalised)
 4. **Output** — The matrix is written as CSV and rendered as a heatmap PDF
