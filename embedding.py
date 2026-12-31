@@ -113,8 +113,8 @@ def load_or_compute(
 
     Cached vectors are found by file content and model_name, so an edited PDF, another
     PDF with the same name or another model is never given an old vector. A PDF without
-    text gets a zero vector: it is similar to nothing, instead of identical to every
-    other PDF without text.
+    text, or one that cannot be read, gets a zero vector: it is similar to nothing,
+    instead of identical to every other PDF without text.
     """
     readonly_cache = _read_cache(readonly_cache_path)
     rw_cache = _read_cache(cache_path)
@@ -134,7 +134,11 @@ def load_or_compute(
 
     if to_compute:
         for pdf_path, label, key in tqdm(to_compute, desc="Embedding", unit="doc"):
-            chunks = chunk_text(extract_text(pdf_path))
+            try:
+                chunks = chunk_text(extract_text(pdf_path))
+            except (RuntimeError, ValueError) as exc:  # damaged or password-protected
+                print(f"Warning: cannot read {label} ({exc}), it cannot be compared.")
+                continue
             if not chunks:
                 print(f"Warning: no text in {label} (a scan?), it cannot be compared.")
                 continue

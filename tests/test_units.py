@@ -203,6 +203,19 @@ def test_all_pdfs_without_text(model, tmp_path):
     vectors = embedding.load_or_compute(model, [pdf], str(tmp_path / "c.npz"))
     assert not vectors["scan.pdf"].any()
 
+def test_unreadable_pdfs_do_not_stop_the_run(model, tmp_path, capsys):
+    good = _write_pdf(tmp_path / "in" / "good.pdf", "some text")
+    broken = tmp_path / "in" / "broken.pdf"
+    broken.write_bytes(b"not a pdf")
+    locked = str(tmp_path / "in" / "locked.pdf")
+    doc = pdf_utils.fitz.open(good)
+    doc.save(locked, encryption=pdf_utils.fitz.PDF_ENCRYPT_AES_256, user_pw="a", owner_pw="b")
+    doc.close()
+    vectors = embedding.load_or_compute(model, [good, str(broken), locked], str(tmp_path / "c.npz"))
+    assert vectors["good.pdf"].any()
+    assert not vectors["broken.pdf"].any() and not vectors["locked.pdf"].any()
+    assert "cannot read locked.pdf" in capsys.readouterr().out
+
 
 # ── similarity.top_k_pairs edge cases ────────────────────────────────────────
 
